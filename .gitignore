@@ -1,0 +1,4 @@
+# User-specific capture data (large binaries, CSV exports)
+data/*.csv
+data/extracted/
+data/funcid_mapping.json
