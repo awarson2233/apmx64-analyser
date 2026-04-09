@@ -30,26 +30,27 @@ All user-provided files go into `<skill_dir>/data/`. The extraction script handl
 
 ## Setup Workflow
 
-### Step 1: Extract the .apmx64 file
+The skill now supports **multi-package** workflows, keeping each capture organized in its own folder.
+
+### One-Step Initialization (Recommended)
+
+To set up a new capture for analysis, use the `init_package.py` script. You just need to provide the `.apmx64` capture file and the `.csv` export file:
 
 ```bash
-python <skill_dir>/scripts/extract.py --input <path_to_capture.apmx64>
+python <skill_dir>/scripts/init_package.py --apmx64 "C:\path\to\capture.apmx64" --csv "C:\path\to\my_trace.csv"
 ```
 
-This automatically extracts to `<skill_dir>/data/extracted/` and prints a summary including record count, time range, funcID distribution, and loaded modules.
+This automated script will:
+1. Create a new package directory under `data/` named after the CSV file (e.g. `data/my_trace/`).
+2. Copy the `.apmx64` and `.csv` files into this directory.
+3. Extract the binary structures using `extract.py`.
+4. Build the function mapping JSON using `build_mapping.py`.
 
-### Step 2: Place the CSV export
+### Manual Initialization (Advanced)
 
-User exports CSV from API Monitor and places it in `<skill_dir>/data/`. Any `.csv` file in the data directory will be auto-loaded by the query tool.
-
-### Step 3: Build funcID mapping
-
-Join the CSV and binary data to create a complete funcID → API name mapping:
-```bash
-python <skill_dir>/scripts/build_mapping.py --csv <skill_dir>/data/<export>.csv --extracted <skill_dir>/data/extracted
-```
-
-This generates `<skill_dir>/data/funcid_mapping.json`.
+If you prefer to initialize components separately:
+1. **Extract**: `python <skill_dir>/scripts/extract.py --package my_trace`
+2. **Map**: `python <skill_dir>/scripts/build_mapping.py --package my_trace`
 
 ## Query Commands
 
@@ -58,56 +59,46 @@ This generates `<skill_dir>/data/funcid_mapping.json`.
 > **All row numbers are 1-based**, matching the API Monitor UI's `#` column exactly.
 > Row 1 = the first API call in the capture.
 
-```bash
-# Search by row number
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --row 1576
+Use the `--package <name>` argument to search within a specific capture, or omit it to naturally search **across all loaded packages** at once.
 
-# Search by API name (substring match)
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --api DeviceIoControl
+```bash
+# Search by row number within a package
+python <skill_dir>/scripts/query.py --package my_trace --row 1576
+
+# Search across ALL packages for a specific API
+python <skill_dir>/scripts/query.py --api DeviceIoControl
 
 # Search by module
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --module SpiModule.x64.dll
-
-# Search by time range
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --time-after 18:19:23 --time-before 18:19:25
-
-# Search by argument content
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --args-contain "LogFile"
-
-# Show only errors
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --error-only
+python <skill_dir>/scripts/query.py --package my_trace --module SpiModule.x64.dll
 
 # Combined filters
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --api WriteFile --module THP_Service.dll --limit 10
+python <skill_dir>/scripts/query.py --package my_trace --api WriteFile --module THP_Service.dll --limit 10
 
-# Statistics overview
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --stats
+# Statistics overview 
+python <skill_dir>/scripts/query.py --package my_trace --stats
 
 # Output as JSON
-python <skill_dir>/scripts/query.py --data-dir <skill_dir>/data --row 15 --format json
+python <skill_dir>/scripts/query.py --package my_trace --row 15 --format json
 ```
 
 ### Binary record decoding (for buffer/hex/callstack not in CSV)
 
 ```bash
 # Decode a specific row
-python <skill_dir>/scripts/decode_binary.py --extracted <skill_dir>/data/extracted --row 1576
-
-# Decode with API name resolution
-python <skill_dir>/scripts/decode_binary.py --extracted <skill_dir>/data/extracted --mapping <skill_dir>/data/funcid_mapping.json --row 15
+python <skill_dir>/scripts/decode_binary.py --package my_trace --row 1576
 
 # Decode a range of rows
-python <skill_dir>/scripts/decode_binary.py --extracted <skill_dir>/data/extracted --range 100-200
+python <skill_dir>/scripts/decode_binary.py --package my_trace --range 100-200
 
 # Decode all to file
-python <skill_dir>/scripts/decode_binary.py --extracted <skill_dir>/data/extracted --output decoded.json
+python <skill_dir>/scripts/decode_binary.py --package my_trace --output decoded.json
 ```
 
 ### Capture file summary
 
 ```bash
 # Summary of extracted data
-python <skill_dir>/scripts/extract.py --summarize <skill_dir>/data/extracted
+python <skill_dir>/scripts/extract.py --summarize <skill_dir>/data/my_trace/extracted
 ```
 
 ## File Layout
@@ -116,19 +107,18 @@ python <skill_dir>/scripts/extract.py --summarize <skill_dir>/data/extracted
 <skill_dir>/
 ├── SKILL.md                      # This file
 ├── scripts/
-│   ├── extract.py                # Extract .apmx64 ZIP → data/extracted/
+│   ├── init_package.py           # 1-step extraction and setup
+│   ├── extract.py                # Extract .apmx64 ZIP
 │   ├── query.py                  # CSV cross-reference queries
-│   ├── decode_binary.py          # Binary record decoder (buffer, callstack)
+│   ├── decode_binary.py          # Binary record decoder
 │   └── build_mapping.py          # CSV + binary → funcid_mapping.json
-├── data/                         # User data (gitignored)
-│   ├── *.csv                     # API Monitor CSV exports
-│   ├── funcid_mapping.json       # Generated by build_mapping.py
-│   └── extracted/                # Extracted .apmx64 contents
-│       ├── process/0/data
-│       ├── process/0/calls
-│       ├── process/0/info
-│       ├── definitions
-│       └── log/monitoring.txt
+├── data/                         # Captured workspaces
+│   ├── trace_1/                  # Specific package folder
+│   │   ├── trace_1.csv           
+│   │   ├── capture.apmx64        
+│   │   ├── funcid_mapping.json   
+│   │   └── extracted/            # Extracted binary
+│   └── trace_2/
 ```
 
 ## Key Concepts

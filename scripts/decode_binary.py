@@ -244,9 +244,9 @@ class BinaryDecoder:
 def main():
     parser = argparse.ArgumentParser(
         description='Decode binary records from extracted .apmx64 data')
-    parser.add_argument('--extracted', required=True,
-                        help='Path to extracted .apmx64 directory')
+    parser.add_argument('--extracted', help='Path to extracted .apmx64 directory')
     parser.add_argument('--mapping', help='Path to funcid_mapping.json')
+    parser.add_argument('--package', '-p', help='Use a specific package directory (data/<package>)')
     parser.add_argument('--row', type=int, help='Decode specific row (1-based)')
     parser.add_argument('--range', help='Decode row range (e.g. 100-200)')
     parser.add_argument('--output', help='Output file path')
@@ -254,6 +254,23 @@ def main():
                         help='Output format (default: json)')
 
     args = parser.parse_args()
+
+    if args.package:
+        skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        pkg_dir = os.path.join(skill_dir, 'data', args.package)
+        
+        if not args.extracted:
+            args.extracted = os.path.join(pkg_dir, 'extracted')
+            if not os.path.isdir(args.extracted):
+                print(f"Error: Extracted directory not found for package {args.package} at {args.extracted}", file=sys.stderr)
+                sys.exit(1)
+                
+        if not args.mapping:
+            args.mapping = os.path.join(pkg_dir, 'funcid_mapping.json')
+
+    if not args.extracted:
+        parser.print_help()
+        sys.exit(1)
 
     decoder = BinaryDecoder(args.extracted, args.mapping)
 

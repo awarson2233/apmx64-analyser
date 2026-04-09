@@ -158,12 +158,37 @@ def build_mapping(csv_path, extracted_dir, output_path=None):
 def main():
     parser = argparse.ArgumentParser(
         description='Build funcID-to-API mapping from CSV export + binary data')
-    parser.add_argument('--csv', required=True, help='API Monitor CSV export file')
-    parser.add_argument('--extracted', required=True,
-                        help='Extracted .apmx64 directory')
+    parser.add_argument('--csv', help='API Monitor CSV export file')
+    parser.add_argument('--extracted', help='Extracted .apmx64 directory')
     parser.add_argument('--output', help='Output JSON path (default: beside CSV)')
+    parser.add_argument('--package', '-p', help='Use a specific package directory (data/<package>)')
 
     args = parser.parse_args()
+
+    if args.package:
+        skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        pkg_dir = os.path.join(skill_dir, 'data', args.package)
+        
+        if not args.csv:
+            if not os.path.isdir(pkg_dir):
+                print(f"Error: Package directory not found at {pkg_dir}", file=sys.stderr)
+                sys.exit(1)
+            csv_files = [f for f in os.listdir(pkg_dir) if f.lower().endswith('.csv')]
+            if not csv_files:
+                print(f"Error: No .csv file found in package {args.package}", file=sys.stderr)
+                sys.exit(1)
+            args.csv = os.path.join(pkg_dir, csv_files[0])
+            
+        if not args.extracted:
+            args.extracted = os.path.join(pkg_dir, 'extracted')
+            
+        if not args.output:
+            args.output = os.path.join(pkg_dir, 'funcid_mapping.json')
+
+    if not args.csv or not args.extracted:
+        parser.print_help()
+        sys.exit(1)
+
     build_mapping(args.csv, args.extracted, args.output)
 
 

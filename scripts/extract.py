@@ -210,19 +210,37 @@ def main():
                         help='Path to .apmx64 file to extract')
     parser.add_argument('--output-dir', '-o',
                         help='Output directory for extracted data '
-                             '(default: <skill_dir>/data/extracted)')
+                             '(default: <skill_dir>/data/<package>/extracted or <skill_dir>/data/extracted)')
     parser.add_argument('--summarize', '-s',
                         help='Summarize already-extracted data at this path')
+    parser.add_argument('--package', '-p',
+                        help='Use a specific package directory (data/<package>)')
 
     args = parser.parse_args()
 
     if args.summarize:
         summarize(args.summarize)
-    elif args.input:
-        # Default output: data/extracted/ relative to script location
+    elif args.input or args.package:
+        skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        
+        # If input not provided but package is, auto-find the .apmx64 file
+        if not args.input and args.package:
+            pkg_dir = os.path.join(skill_dir, 'data', args.package)
+            if not os.path.isdir(pkg_dir):
+                print(f"Error: Package directory not found at {pkg_dir}", file=sys.stderr)
+                sys.exit(1)
+            
+            apmx_files = [f for f in os.listdir(pkg_dir) if f.lower().endswith('.apmx64')]
+            if not apmx_files:
+                print(f"Error: No .apmx64 file found in package {args.package}", file=sys.stderr)
+                sys.exit(1)
+            args.input = os.path.join(pkg_dir, apmx_files[0])
+
         if not args.output_dir:
-            skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            args.output_dir = os.path.join(skill_dir, 'data', 'extracted')
+            if args.package:
+                args.output_dir = os.path.join(skill_dir, 'data', args.package, 'extracted')
+            else:
+                args.output_dir = os.path.join(skill_dir, 'data', 'extracted')
 
         extract_apmx64(args.input, args.output_dir)
         summarize(args.output_dir)

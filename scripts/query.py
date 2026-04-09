@@ -16,7 +16,7 @@ import argparse
 from datetime import datetime
 
 
-def parse_csv(csv_path):
+def parse_csv(csv_path, package_name=""):
     """Parse an API Monitor CSV export into a list of record dicts."""
     records = []
 
@@ -85,29 +85,60 @@ def parse_csv(csv_path):
 
             # Thread
             rec['_thread'] = rec.get('Thread', '')
+            
+            # Package
+            rec['_package'] = package_name
 
             records.append(rec)
 
     return records
 
 
-def load_all_csvs(data_dir):
-    """Load all CSV files from data_dir."""
+def load_csv_from_dir(target_dir, package_name=""):
+    """Load all CSV files from target_dir."""
     all_records = []
-
-    if not os.path.isdir(data_dir):
-        print(f'Error: data directory not found: {data_dir}', file=sys.stderr)
+    if not os.path.isdir(target_dir):
         return []
 
-    for fname in sorted(os.listdir(data_dir)):
+    for fname in sorted(os.listdir(target_dir)):
         if fname.lower().endswith('.csv'):
-            csv_path = os.path.join(data_dir, fname)
-            records = parse_csv(csv_path)
+            csv_path = os.path.join(target_dir, fname)
+            # If no package_name provided, use the target internal folder name or file base
+            pkg = package_name if package_name else os.path.basename(target_dir)
+            if pkg == 'data': # fallback if it's the root data dir
+                pkg = os.path.splitext(fname)[0]
+                
+            records = parse_csv(csv_path, pkg)
             if records:
-                print(f'Loaded {len(records)} records from {fname}', file=sys.stderr)
+                print(f'Loaded {len(records)} records from {fname} (package: {pkg})', file=sys.stderr)
                 all_records.extend(records)
 
     return all_records
+
+def load_all_packages(skill_data_dir, specific_package=None):
+    if not os.path.isdir(skill_data_dir):
+        return []
+    
+    records = []
+    
+    if specific_package:
+        pkg_dir = os.path.join(skill_data_dir, specific_package)
+        if os.path.isdir(pkg_dir):
+            records.extend(load_csv_from_dir(pkg_dir, specific_package))
+        else:
+            print(f"Warning: Package {specific_package} not found at {pkg_dir}", file=sys.stderr)
+    else:
+        # Load directly from data_dir (legacy)
+        records.extend(load_csv_from_dir(skill_data_dir))
+        
+        # Scan subdirectories for packages
+        os.listdir(skill_data_dir)
+        for entry in sorted(os.listdir(skill_data_dir)):
+            full_path = os.path.join(skill_data_dir, entry)
+            if os.path.isdir(full_path) and entry != 'extracted':
+                records.extend(load_csv_from_dir(full_path, entry))
+
+    return records
 
 
 def parse_time(time_str):
@@ -191,8 +222,9 @@ def format_record_text(rec):
     dur = rec['_duration']
     cat = rec['_category']
     thread = rec['_thread']
+    pkg = rec.get('_package', '')
 
-    lines.append(f'[{row:5d}] {time}  Thread={thread}  {mod}')
+    lines.append(f'[{pkg}] [{row:5d}] {time}  Thread={thread}  {mod}')
     lines.append(f'        {api}({args})')
     if ret:
         lines.append(f'        Return: {ret}')
@@ -219,14 +251,17 @@ def format_record_json(rec):
         'error': rec['_error'],
         'duration': rec['_duration'],
         'category': rec['_category'],
+        'package': rec.get('_package', ''),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(
         description='Query API Monitor captures by row, API, time, module, etc.')
-    parser.add_argument('--data-dir', required=True,
-                        help='Directory containing CSV exports and/or extracted binary data')
+    parser.add_argument('--data-dir',
+                        help='Directory containing CSV exports (legacy fallback)')
+    parser.add_argument('--package', '-p',
+                        help='Specific package directory to query (queries all if omitted)')
     parser.add_argument('--row', type=int, help='Filter by row number (1-based)')
     parser.add_argument('--api', help='Filter by API name (substring match)')
     parser.add_argument('--module', help='Filter by module name (substring match)')
@@ -244,10 +279,13 @@ def main():
 
     args = parser.parse_args()
 
+    skill_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    base_data_dir = args.data_dir if args.data_dir else os.path.join(skill_dir, 'data')
+
     # Load CSV data
-    records = load_all_csvs(args.data_dir)
+    records = load_all_packages(base_data_dir, args.package)
     if not records:
-        print('No CSV data found. Export CSV from API Monitor and place in --data-dir.',
+        print('No CSV data found. Try extracting a package with init_package.py.',
               file=sys.stderr)
         sys.exit(1)
 
